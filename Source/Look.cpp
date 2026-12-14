@@ -158,7 +158,7 @@ void PhLookAndFeel::drawButtonText (Graphics& g, TextButton& b, bool, bool)
     if (label.isEmpty())
     {
         g.setColour (btnText.withAlpha (0.92f));
-        g.setFont (phFont (*theme, 11.0f * s, true));
+        g.setFont (phFont (*theme, juce::jmax (11.0f * s, 0.5f * (float) b.getHeight()), true));
         g.drawText (b.getButtonText(), r, Justification::centred);
         return;
     }
