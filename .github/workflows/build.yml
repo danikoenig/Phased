@@ -1,0 +1,216 @@
+name: Build macOS (Apple Silicon)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest   # Apple Silicon Runner
+    env:
+      # true, sobald die Developer-ID-Secrets im Repo hinterlegt sind
+      HAVE_CERT: ${{ secrets.MACOS_CERTS_P12_BASE64 != '' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/juce-src
+          key: juce-src-8.0.4-${{ github.event.repository.name }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Configure
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build
+        run: cmake --build build --config Release --target Phased_VST3 Phased_AU Phased_CLAP Phased_Standalone -j 4
+
+      - name: Validate AU (auval)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/Phased_artefacts/Release/AU/Phased.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -a | grep -i "Dkng" || true
+          set -o pipefail
+          auval -strict -v aufx Phsd Dkng | tail -40
+
+      - name: Import Developer ID certificates
+        if: env.HAVE_CERT == 'true'
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CERTS_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTS_P12_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KC_PASS="$(uuidgen)"
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/certs.p12"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          security import "$RUNNER_TEMP/certs.p12" -k "$KC" -P "$P12_PASSWORD" -A -t cert -f pkcs12
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/certs.p12"
+          APP_ID=$(security find-identity "$KC" | grep "Developer ID Application" | head -1 | awk '{print $2}')
+          INST_ID=$(security find-identity "$KC" | grep "Developer ID Installer" | head -1 | awk '{print $2}')
+          test -n "$APP_ID" || { echo "Kein Developer ID Application Zertifikat gefunden"; exit 1; }
+          test -n "$INST_ID" || { echo "Kein Developer ID Installer Zertifikat gefunden"; exit 1; }
+          echo "APP_ID=$APP_ID" >> "$GITHUB_ENV"
+          echo "INST_ID=$INST_ID" >> "$GITHUB_ENV"
+
+      - name: Sign and package
+        run: |
+          ART=build/Phased_artefacts/Release
+          if [ "$HAVE_CERT" = "true" ]; then
+            SIGN=(--force --deep --options runtime --timestamp --sign "$APP_ID")   # Developer ID
+          else
+            SIGN=(--force --deep --sign -)                                         # ad-hoc (ohne Secrets)
+          fi
+          # Standalone-App: unter Hardened Runtime braucht der Audio-Eingang eine Entitlement
+          cat > "$RUNNER_TEMP/standalone.entitlements" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>com.apple.security.device.audio-input</key>
+              <true/>
+          </dict>
+          </plist>
+          EOF
+          codesign "${SIGN[@]}" "$ART/VST3/Phased.vst3"
+          codesign "${SIGN[@]}" "$ART/AU/Phased.component"
+          codesign "${SIGN[@]}" "$ART/CLAP/Phased.clap"
+          codesign "${SIGN[@]}" --entitlements "$RUNNER_TEMP/standalone.entitlements" "$ART/Standalone/Phased.app"
+          mkdir -p dist "pkg/Phased"
+          cp -R "$ART/VST3/Phased.vst3" "pkg/Phased/"
+          cp -R "$ART/AU/Phased.component" "pkg/Phased/"
+          cp -R "$ART/CLAP/Phased.clap" "pkg/Phased/"
+          cp INSTALL.txt "pkg/Phased/INSTALL.txt"
+          ditto -c -k --keepParent "pkg/Phased" "dist/Phased-VST3-macOS-arm64.zip"
+          ditto -c -k --keepParent "$ART/Standalone/Phased.app" "dist/Phased-Standalone-macOS-arm64.zip"
+
+      - name: Build installer (.pkg)
+        run: |
+          PSIGN=()
+          if [ -n "$INST_ID" ]; then PSIGN=(--sign "$INST_ID"); fi
+          ART=build/Phased_artefacts/Release
+          VERSION=$(grep -m1 -oE 'project\(Phased VERSION [0-9.]+' CMakeLists.txt | grep -oE '[0-9.]+$')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p pkgroot build/pkg
+          cp -R "$ART/VST3/Phased.vst3" pkgroot/
+          # Bundle nicht umleiten (sonst installiert macOS ggf. an einen alten Ort)
+          pkgbuild --analyze --root pkgroot build/pkg/component.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO build/pkg/component.plist
+          pkgbuild --root pkgroot --component-plist build/pkg/component.plist \
+            --identifier ch.danikoenig.phased.vst3 --version "$VERSION" \
+            --install-location "/Library/Audio/Plug-Ins/VST3" build/pkg/PhasedVST3.pkg
+          # AU-Paket
+          mkdir -p pkgroot-au
+          cp -R "$ART/AU/Phased.component" pkgroot-au/
+          pkgbuild --analyze --root pkgroot-au build/pkg/component-au.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO build/pkg/component-au.plist
+          pkgbuild --root pkgroot-au --component-plist build/pkg/component-au.plist \
+            --identifier ch.danikoenig.phased.au --version "$VERSION" \
+            --install-location "/Library/Audio/Plug-Ins/Components" build/pkg/PhasedAU.pkg
+          # CLAP-Paket
+          mkdir -p pkgroot-clap
+          cp -R "$ART/CLAP/Phased.clap" pkgroot-clap/
+          pkgbuild --analyze --root pkgroot-clap build/pkg/component-clap.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO build/pkg/component-clap.plist
+          pkgbuild --root pkgroot-clap --component-plist build/pkg/component-clap.plist \
+            --identifier ch.danikoenig.phased.clap --version "$VERSION" \
+            --install-location "/Library/Audio/Plug-Ins/CLAP" build/pkg/PhasedCLAP.pkg
+          sed "s/@VERSION@/$VERSION/g" installer/distribution.xml > build/pkg/distribution.xml
+          productbuild --distribution build/pkg/distribution.xml --resources installer/resources \
+            --package-path build/pkg "${PSIGN[@]}" "dist/Phased-Installer.pkg"
+          pkgutil --payload-files "dist/Phased-Installer.pkg" | head -5
+
+      - name: Build uninstaller (.pkg)
+        run: |
+          PSIGN=()
+          if [ -n "$INST_ID" ]; then PSIGN=(--sign "$INST_ID"); fi
+          VERSION=$(grep -m1 -oE 'project\(Phased VERSION [0-9.]+' CMakeLists.txt | grep -oE '[0-9.]+$')
+          mkdir -p build/unpkg dist
+          chmod +x installer/uninstall/scripts/postinstall
+          pkgbuild --nopayload --scripts installer/uninstall/scripts \
+            --identifier ch.danikoenig.phased.uninstall --version "$VERSION" build/unpkg/PhasedUninstall.pkg
+          sed "s/@VERSION@/$VERSION/g" installer/uninstall/distribution.xml > build/unpkg/distribution.xml
+          productbuild --distribution build/unpkg/distribution.xml --resources installer/uninstall/resources \
+            --package-path build/unpkg "${PSIGN[@]}" "dist/Phased-Uninstaller.pkg"
+          ls -la dist
+
+      - name: Notarize and staple
+        if: env.HAVE_CERT == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          ART=build/Phased_artefacts/Release
+          notarize() {
+            xcrun notarytool submit "$1" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" --wait --timeout 30m 2>&1 | tee notary.log
+            if ! grep -q "status: Accepted" notary.log; then
+              ID=$(awk '/^ *id:/{print $2; exit}' notary.log)
+              [ -n "$ID" ] && xcrun notarytool log "$ID" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" || true
+              echo "Notarisierung fehlgeschlagen: $1"; exit 1
+            fi
+          }
+          # Installer und Uninstaller (die Plugin-Bundles im Installer sind damit ebenfalls notarisiert)
+          for pkg in dist/Phased-Installer.pkg dist/Phased-Uninstaller.pkg; do
+            notarize "$pkg"
+            xcrun stapler staple "$pkg"
+          done
+          # Standalone-App separat notarisieren, Ticket anheften, neu zippen
+          ditto -c -k --keepParent "$ART/Standalone/Phased.app" "$RUNNER_TEMP/standalone.zip"
+          notarize "$RUNNER_TEMP/standalone.zip"
+          xcrun stapler staple "$ART/Standalone/Phased.app"
+          rm -f "dist/Phased-Standalone-macOS-arm64.zip"
+          ditto -c -k --keepParent "$ART/Standalone/Phased.app" "dist/Phased-Standalone-macOS-arm64.zip"
+          # Pruefen
+          spctl -a -vvv -t install dist/Phased-Installer.pkg
+          spctl -a -vvv "$ART/Standalone/Phased.app"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Phased-macOS-arm64
+          path: |
+            dist/*.zip
+            dist/*.pkg
+
+      - name: Release (bei Tag v* oder Commit mit [release])
+        if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', env.VERSION) }}
+          name: Phased ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', env.VERSION) }}
+          target_commitish: ${{ github.sha }}
+          body_path: RELEASE_NOTES.md
+          make_latest: true
+          files: |
+            dist/*.zip
+            dist/*.pkg
+
+      - name: Remove older releases (only the newest stays)
+        if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          KEEP=${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', env.VERSION) }}
+          for tag in $(gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName'); do
+            if [ "$tag" != "$KEEP" ]; then
+              echo "Deleting release $tag"
+              gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            fi
+          done

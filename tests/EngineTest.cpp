@@ -1,0 +1,63 @@
+#include "../Source/Engine.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+static int fails = 0;
+static void check (bool ok, const char* what) { printf ("%s  %s\n", ok ? "OK  " : "FAIL", what); if (! ok) ++fails; }
+
+struct Result { std::vector<float> l, r; };
+
+static Result render (double sr, PhasedParams p, int seconds = 6, int block = 256)
+{
+    PhasedEngine e; e.prepare (sr);
+    const int n = (int) sr * seconds;
+    Result out { std::vector<float> ((size_t) n), std::vector<float> ((size_t) n) };
+    unsigned s = 1;
+    for (int i = 0; i < n; ++i)
+    {
+        s = s * 1664525u + 1013904223u;
+        const float v = i < n / 2 ? ((float) (s >> 8) / 16777216.0f - 0.5f) * 0.6f : 0.0f;
+        out.l[(size_t) i] = out.r[(size_t) i] = v;
+    }
+    for (int i = 0; i < n; i += block)
+        e.process (out.l.data() + i, out.r.data() + i, std::min (block, n - i), p);
+    return out;
+}
+
+static float maxAbs (const std::vector<float>& v, size_t from, size_t to)
+{ float m = 0; for (size_t i = from; i < to; ++i) m = std::max (m, std::fabs (v[i])); return m; }
+
+static float maxDiff (const std::vector<float>& a, const std::vector<float>& b)
+{ float m = 0; for (size_t i = 0; i < a.size(); ++i) m = std::max (m, std::fabs (a[i] - b[i])); return m; }
+
+int main()
+{
+    for (double sr : { 44100.0, 48000.0, 96000.0, 192000.0 })
+    {
+        PhasedParams p; p.rate = 8.0f; p.color = p.ensemble = true; p.width = p.echo = 1.0f;
+        const auto o = render (sr, p, 12);
+        bool finite = true;
+        for (float v : o.l) finite = finite && std::isfinite (v);
+        for (float v : o.r) finite = finite && std::isfinite (v);
+        check (finite, "keine NaN/Inf bei Extremwerten");
+        check (maxAbs (o.l, 0, o.l.size()) < 2.0f, "Pegel bleibt begrenzt");
+        check (maxAbs (o.l, o.l.size() - (size_t) sr / 2, o.l.size()) < 0.01f, "Echo klingt aus");
+    }
+    PhasedParams p;
+    p.width = 0.0f; p.ensemble = true; p.echo = 0.5f;
+    auto o = render (48000, p);
+    check (maxDiff (o.l, o.r) < 1.0e-6f, "Width 0 = mono");
+    p.width = 1.0f;
+    o = render (48000, p);
+    check (maxDiff (o.l, o.r) > 0.1f, "Width 100 = stereo");
+
+    PhasedParams off; off.on = false;
+    const auto ref = render (48000, [] { PhasedParams q; q.mix = 0.0f; return q; }());
+    check (maxDiff (render (48000, off).l, ref.l) < 1.0e-6f, "Bypass = unveraendert (wie Mix 0)");
+
+    check (maxDiff (render (48000, p, 6, 1).l, render (48000, p, 6, 1024).l) < 1.0e-5f, "Blockgroesse egal");
+    return fails == 0 ? 0 : 1;
+}

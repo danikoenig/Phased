@@ -1,0 +1,22 @@
+PHASED - INSTALLATION (macOS, Apple Silicon, macOS 11 or newer)
+by Dani Koenig
+
+ENGLISH
+1. Double-click "Phased-Installer.pkg", click "Continue" and "Install".
+2. Restart your DAW and rescan plugins. Search for "Phased" in the effects
+   (Logic Pro: Audio FX > Dani Koenig).
+
+DEUTSCH
+1. Doppelklick auf "Phased-Installer.pkg", "Fortfahren" und "Installieren".
+2. DAW neu starten und Plugins neu scannen. In den Effekten nach "Phased"
+   suchen (Logic Pro: Audio FX > Dani Koenig).
+
+CONTROLS / BEDIENUNG
+RATE      speed of the sweep / Tempo des Sweeps
+COLOR     deeper, slower, more resonant / tiefer, langsamer, resonanter
+ENSEMBLE  string chorus before the phaser / String-Chorus vor dem Phaser
+WIDTH     left/right offset / Versatz links-rechts (0 % = gleich)
+ECHO      dark stereo echo / dunkles Stereo-Echo
+MIX       dry / wet
+Footswitch: on / off. Click the header to change the theme.
+Fussschalter: an / aus. Klick auf die Kopfzeile wechselt das Theme.
