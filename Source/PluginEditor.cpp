@@ -165,8 +165,11 @@ void PhasedEditor::timerCallback()
     const float in = db < -70.0f ? -38.0f : db;   // Stille = blau
     if (slowDb < -150.0f) slowDb = in;
     slowDb += (in - slowDb) * 0.05f;
-    tint = tint.interpolatedWith (levelColour (*th, db > -1.0f ? jmax (slowDb, -2.0f) : slowDb, -18.0f), 0.2f);
-    const float wantGlow = slowDb > -4.0f ? 0.95f : slowDb > -16.0f ? 0.5f : slowDb > -28.0f ? 0.35f : 0.2f;
+    // Anzeige nach Spitzenpegel: gruen bis -6 dBFS, gelb darueber, rot kurz vor 0 dBFS
+    const float level = db > -1.0f ? 0.0f : slowDb;
+    const Colour wanted = level > -1.0f ? th->red : level > -6.0f ? th->yellow : level > -30.0f ? th->green : th->blue;
+    tint = tint.interpolatedWith (wanted, 0.2f);
+    const float wantGlow = slowDb > -4.0f ? 0.95f : slowDb > -12.0f ? 0.5f : slowDb > -28.0f ? 0.35f : 0.2f;
     glow += (wantGlow - glow) * 0.2f;
 
     for (auto* k : { &rateKnob, &widthKnob, &echoKnob, &reverbKnob, &mixKnob })

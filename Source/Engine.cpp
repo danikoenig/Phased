@@ -104,7 +104,7 @@ void PhasedEngine::process (float* left, float* right, int numSamples, const Pha
             over[c].up (in, buf);
             for (int o = 0; o < factor; ++o)
             {
-                float x = std::tanh (buf[o] + amount * fb[c]);
+                float x = 2.0f * std::tanh (0.5f * (buf[o] + amount * fb[c]));
                 for (int s = 0; s < 4; ++s)
                 {
                     const float y = a * x + z[c][s];
@@ -141,6 +141,11 @@ void PhasedEngine::process (float* left, float* right, int numSamples, const Pha
         const float mid = 0.5f * (rv[0] + rv[1]), side = 0.5f * (rv[0] - rv[1]) * std::min (1.0f, 2.0f * sWidth);
         fx[0] += sVerb * (mid + side);
         fx[1] += sVerb * (mid - side);
+
+        // Pegelausgleich: Effekt etwa so laut wie das Original, egal wie weit Echo und Reverb offen sind
+        const float trim = 1.35f / std::sqrt (1.0f + 0.3f * sEcho * sEcho + 0.95f * sVerb * sVerb * (3.0f + 11.0f * sVerb));
+        fx[0] *= trim;
+        fx[1] *= trim;
 
         for (int c = 0; c < 2; ++c)
         {
