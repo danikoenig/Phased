@@ -40,10 +40,10 @@ private:
     PhLookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 600 };
 
-    juce::Slider rateKnob, widthKnob, echoKnob, mixKnob;
+    juce::Slider rateKnob, widthKnob, echoKnob, reverbKnob, mixKnob;
     juce::TextButton colorBtn, ensembleBtn;
     FootSwitch footSwitch;
-    std::unique_ptr<SA> rateAtt, widthAtt, echoAtt, mixAtt;
+    std::unique_ptr<SA> rateAtt, widthAtt, echoAtt, reverbAtt, mixAtt;
 
     int themeIndex = 0;
     const PhColours::Theme* th = &PhColours::themeFor (0);

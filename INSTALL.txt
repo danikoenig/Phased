@@ -16,7 +16,8 @@ RATE      speed of the sweep / Tempo des Sweeps
 COLOR     deeper, slower, more resonant / tiefer, langsamer, resonanter
 ENSEMBLE  string chorus before the phaser / String-Chorus vor dem Phaser
 WIDTH     left/right offset / Versatz links-rechts (0 % = gleich)
-ECHO      dark stereo echo / dunkles Stereo-Echo
+ECHO      stereo echo / Stereo-Echo
+REVERB    big hall / grosser Hall
 MIX       dry / wet
 Footswitch: on / off. Click the header to change the theme.
 Fussschalter: an / aus. Klick auf die Kopfzeile wechselt das Theme.

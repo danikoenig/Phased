@@ -18,7 +18,11 @@ void PhasedEngine::prepare (double sampleRate)
 {
     sr = sampleRate > 0.0 ? sampleRate : 44100.0;
     for (auto& d : ens)      d.resize ((int) (0.05 * sr) + 4);
-    for (auto& d : echoLine) d.resize ((int) (0.60 * sr) + 4);
+    for (auto& d : echoLine) d.resize ((int) (0.70 * sr) + 4);
+    for (auto& d : dryLine)  d.resize (latency + 2);
+    factor = sr < 60000.0 ? 4 : 2;
+    for (auto& o : over) o.prepare (factor);
+    verb.prepare (sr);
     reset();
 }
 
@@ -30,8 +34,11 @@ void PhasedEngine::reset()
         fb[c] = lp[c] = hp[c] = lfoOut[c] = 0.0f;
         std::fill (ens[c].buf.begin(), ens[c].buf.end(), 0.0f);
         std::fill (echoLine[c].buf.begin(), echoLine[c].buf.end(), 0.0f);
+        std::fill (dryLine[c].buf.begin(), dryLine[c].buf.end(), 0.0f);
+        over[c].prepare (factor);
     }
     phase = ensSlow = ensFast = 0.0;
+    verb.reset();
     outPeak = 0.0f;
     first = true;
 }
@@ -42,21 +49,22 @@ void PhasedEngine::process (float* left, float* right, int numSamples, const Pha
     const float tColor = p.color ? 1.0f : 0.0f, tEns = p.ensemble ? 1.0f : 0.0f, tOn = p.on ? 1.0f : 0.0f;
     if (first)
     {
-        sRate = p.rate; sColor = tColor; sEns = tEns; sWidth = p.width; sEcho = p.echo; sMix = p.mix; sOn = tOn;
+        sRate = p.rate; sColor = tColor; sEns = tEns; sWidth = p.width; sEcho = p.echo; sVerb = p.reverb; sMix = p.mix; sOn = tOn;
         first = false;
     }
     const float k = 1.0f - std::exp (-1.0f / (0.02f * (float) sr));   // Glaettung 20 ms
-    const float lpK = 1.0f - std::exp (-2.0f * pi * 2800.0f / (float) sr);
+    const float lpK = 1.0f - std::exp (-2.0f * pi * 4500.0f / (float) sr);
     const float hpK = 1.0f - std::exp (-2.0f * pi * 180.0f / (float) sr);
     const float ms = (float) sr * 0.001f;
-    const float echoTime[2] = { 390.0f * ms, 520.0f * ms };
+    const float echoTime[2] = { 430.0f * ms, 645.0f * ms };
     float pk = 0.0f;
 
     for (int n = 0; n < numSamples; ++n)
     {
         sRate += k * (p.rate - sRate);     sColor += k * (tColor - sColor);
         sEns += k * (tEns - sEns);         sWidth += k * (p.width - sWidth);
-        sEcho += k * (p.echo - sEcho);     sMix += k * (p.mix - sMix);
+        sEcho += k * (p.echo - sEcho);     sVerb += k * (p.reverb - sVerb);
+        sMix += k * (p.mix - sMix);
         sOn += k * (tOn - sOn);
 
         phase += (double) (sRate * (1.0f - 0.25f * sColor)) / sr;
@@ -88,19 +96,25 @@ void PhasedEngine::process (float* left, float* right, int numSamples, const Pha
             const float lfo = triangle (phase + (c == 1 ? 0.5 * (double) sWidth : 0.0));
             lfoOut[c] = lfo;
             const float lo = 220.0f - 110.0f * sColor, hi = 1500.0f + 900.0f * sColor;
-            const float f = std::min (lo * std::pow (hi / lo, lfo), 0.45f * (float) sr);
-            const float t = std::tan (pi * f / (float) sr);
+            const float highRate = (float) (sr * factor);
+            const float t = std::tan (pi * std::min (lo * std::pow (hi / lo, lfo), 0.45f * (float) sr) / highRate);
             const float a = (t - 1.0f) / (t + 1.0f);
             const float amount = 0.12f + 0.58f * sColor;
-            float x = std::tanh (in + amount * fb[c]);
-            for (int s = 0; s < 4; ++s)
+            float buf[4];
+            over[c].up (in, buf);
+            for (int o = 0; o < factor; ++o)
             {
-                const float y = a * x + z[c][s];
-                z[c][s] = x - a * y + 1.0e-20f;
-                x = y;
+                float x = std::tanh (buf[o] + amount * fb[c]);
+                for (int s = 0; s < 4; ++s)
+                {
+                    const float y = a * x + z[c][s];
+                    z[c][s] = x - a * y + 1.0e-20f;
+                    x = y;
+                }
+                fb[c] = x;
+                buf[o] = 0.5f * (buf[o] + x);
             }
-            fb[c] = x;
-            wet[c] = 0.5f * (in + x);
+            wet[c] = over[c].down (buf);
         }
 
         // Echo: dunkel, im Kreuz zurueckgefuehrt (Ping Pong); bei Width 0 bleibt es mono-gleich
@@ -113,17 +127,28 @@ void PhasedEngine::process (float* left, float* right, int numSamples, const Pha
             hp[c] += hpK * (lp[c] - hp[c]);
             tap[c] = lp[c] - hp[c];
         }
-        const float feedback = 0.25f + 0.4f * sEcho;
+        const float feedback = 0.3f + 0.45f * sEcho;
         for (int c = 0; c < 2; ++c)
         {
             const float back = tap[c] + sWidth * (tap[1 - c] - tap[c]);
             echoLine[c].write (sOn * wet[c] + feedback * back);
         }
 
+        // Hall: bekommt Phaser und Echo, 3 bis 14 Sekunden
+        float fx[2] = { wet[0] + sEcho * tap[0], wet[1] + sEcho * tap[1] };
+        float rv[2];
+        verb.process (sOn * fx[0], sOn * fx[1], 3.0f + 11.0f * sVerb, rv[0], rv[1]);
+        const float mid = 0.5f * (rv[0] + rv[1]), side = 0.5f * (rv[0] - rv[1]) * std::min (1.0f, 2.0f * sWidth);
+        fx[0] += sVerb * (mid + side);
+        fx[1] += sVerb * (mid - side);
+
         for (int c = 0; c < 2; ++c)
         {
-            const float fx = wet[c] + sEcho * 0.8f * tap[c];
-            const float out = dry[c] + sOn * sMix * (fx - dry[c]);
+            // trockenes Signal um die Oversampling-Latenz verzoegern, damit nichts kammfiltert
+            dryLine[c].write (dry[c]);
+            const int size = (int) dryLine[c].buf.size();
+            const float d = dryLine[c].buf[(size_t) ((dryLine[c].pos - 1 - latency + 2 * size) % size)];
+            const float out = d + sOn * sMix * (fx[c] - d);
             io[c][n] = out;
             pk = std::max (pk, std::fabs (out));
         }

@@ -18,7 +18,8 @@ AudioProcessorValueTreeState::ParameterLayout PhasedProcessor::createLayout()
     p.push_back (std::make_unique<AudioParameterBool> (id (ParamID::color), "Color", true));
     p.push_back (std::make_unique<AudioParameterBool> (id (ParamID::ensemble), "Ensemble", false));
     p.push_back (std::make_unique<AudioParameterFloat> (id (ParamID::width), "Width", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 50.0f, percent));
-    p.push_back (std::make_unique<AudioParameterFloat> (id (ParamID::echo), "Echo", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 20.0f, percent));
+    p.push_back (std::make_unique<AudioParameterFloat> (id (ParamID::echo), "Echo", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 30.0f, percent));
+    p.push_back (std::make_unique<AudioParameterFloat> (id (ParamID::reverb), "Reverb", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 50.0f, percent));
     p.push_back (std::make_unique<AudioParameterFloat> (id (ParamID::mix), "Mix", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 100.0f, percent));
     p.push_back (std::make_unique<AudioParameterBool> (id (ParamID::bypass), "Bypass", false));
     // Aussehen: 0 Init, 1 Light Gray, 2 Dark, 3 Colorblind
@@ -44,6 +45,7 @@ bool PhasedProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 void PhasedProcessor::prepareToPlay (double sampleRate, int)
 {
     engine.prepare (sampleRate);
+    setLatencySamples (PhasedEngine::latency);
 }
 
 void PhasedProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
@@ -59,6 +61,7 @@ void PhasedProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     p.ensemble = val (ParamID::ensemble) > 0.5f;
     p.width = val (ParamID::width) * 0.01f;
     p.echo = val (ParamID::echo) * 0.01f;
+    p.reverb = val (ParamID::reverb) * 0.01f;
     p.mix = val (ParamID::mix) * 0.01f;
     p.on = val (ParamID::bypass) < 0.5f;
 

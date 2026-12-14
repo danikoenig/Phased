@@ -38,11 +38,13 @@ PhasedEditor::PhasedEditor (PhasedProcessor& p) : AudioProcessorEditor (&p), pro
 
     setupKnob (rateKnob,  ParamID::rate,  "RATE",  "Speed of the sweep. Double-click = default", false);
     setupKnob (widthKnob, ParamID::width, "WIDTH", "Stereo: offset between the left and right sweep (0 % = same on both)", true);
-    setupKnob (echoKnob,  ParamID::echo,  "ECHO",  "Dark stereo echo", true);
+    setupKnob (echoKnob,  ParamID::echo,  "ECHO",  "Stereo echo (ping pong)", true);
+    setupKnob (reverbKnob, ParamID::reverb, "REVERB", "Big hall: level and length of the tail", true);
     setupKnob (mixKnob,   ParamID::mix,   "MIX",   "Dry / wet", true);
     rateAtt  = std::make_unique<SA> (apvts, ParamID::rate, rateKnob);
     widthAtt = std::make_unique<SA> (apvts, ParamID::width, widthKnob);
     echoAtt  = std::make_unique<SA> (apvts, ParamID::echo, echoKnob);
+    reverbAtt = std::make_unique<SA> (apvts, ParamID::reverb, reverbKnob);
     mixAtt   = std::make_unique<SA> (apvts, ParamID::mix, mixKnob);
 
     colorBtn.getProperties().set ("label", "COLOR");
@@ -143,11 +145,11 @@ void PhasedEditor::resized()
     colorBtn.setBounds    (R (24, 348, 170, 46));
     ensembleBtn.setBounds (R (206, 348, 170, 46));
 
-    Slider* small[3] = { &widthKnob, &echoKnob, &mixKnob };
-    for (int i = 0; i < 3; ++i)
+    Slider* small[4] = { &widthKnob, &echoKnob, &reverbKnob, &mixKnob };
+    for (int i = 0; i < 4; ++i)
     {
-        small[i]->setBounds (R (24.0f + (float) i * 120.0f, 408, 112, 116));
-        small[i]->setTextBoxStyle (Slider::TextBoxBelow, false, roundToInt (80 * scale), roundToInt (16 * scale));
+        small[i]->setBounds (R (24.0f + (float) i * 88.0f, 408, 88, 116));
+        small[i]->setTextBoxStyle (Slider::TextBoxBelow, false, roundToInt (70 * scale), roundToInt (16 * scale));
     }
     footSwitch.setBounds (R (156, 536, 88, 88));
 }
@@ -167,7 +169,7 @@ void PhasedEditor::timerCallback()
     const float wantGlow = slowDb > -4.0f ? 0.95f : slowDb > -16.0f ? 0.5f : slowDb > -28.0f ? 0.35f : 0.2f;
     glow += (wantGlow - glow) * 0.2f;
 
-    for (auto* k : { &rateKnob, &widthKnob, &echoKnob, &mixKnob })
+    for (auto* k : { &rateKnob, &widthKnob, &echoKnob, &reverbKnob, &mixKnob })
     {
         k->getProperties().set ("tint", tint.toString());
         k->getProperties().set ("glow", (double) (glow * th->glowScale));

@@ -10,6 +10,7 @@ namespace ParamID
     inline constexpr const char* ensemble = "ensemble";
     inline constexpr const char* width    = "width";
     inline constexpr const char* echo     = "echo";
+    inline constexpr const char* reverb   = "reverb";
     inline constexpr const char* mix      = "mix";
     inline constexpr const char* bypass   = "bypass";
     inline constexpr const char* theme    = "theme";
@@ -32,7 +33,7 @@ public:
     const juce::String getName() const override { return "Phased"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 8.0; }
+    double getTailLengthSeconds() const override { return 30.0; }
     juce::AudioProcessorParameter* getBypassParameter() const override { return apvts.getParameter (ParamID::bypass); }
 
     int getNumPrograms() override { return 1; }

@@ -37,14 +37,14 @@ int main()
 {
     for (double sr : { 44100.0, 48000.0, 96000.0, 192000.0 })
     {
-        PhasedParams p; p.rate = 8.0f; p.color = p.ensemble = true; p.width = p.echo = 1.0f;
-        const auto o = render (sr, p, 12);
+        PhasedParams p; p.rate = 8.0f; p.color = p.ensemble = true; p.width = p.echo = p.reverb = 1.0f;
+        const auto o = render (sr, p, 60);
         bool finite = true;
         for (float v : o.l) finite = finite && std::isfinite (v);
         for (float v : o.r) finite = finite && std::isfinite (v);
         check (finite, "keine NaN/Inf bei Extremwerten");
-        check (maxAbs (o.l, 0, o.l.size()) < 2.0f, "Pegel bleibt begrenzt");
-        check (maxAbs (o.l, o.l.size() - (size_t) sr / 2, o.l.size()) < 0.01f, "Echo klingt aus");
+        check (maxAbs (o.l, 0, o.l.size()) < 4.0f, "Pegel bleibt begrenzt");
+        check (maxAbs (o.l, o.l.size() - (size_t) sr / 2, o.l.size()) < 0.01f, "Echo und Hall klingen aus");
     }
     PhasedParams p;
     p.width = 0.0f; p.ensemble = true; p.echo = 0.5f;
@@ -58,6 +58,14 @@ int main()
     const auto ref = render (48000, [] { PhasedParams q; q.mix = 0.0f; return q; }());
     check (maxDiff (render (48000, off).l, ref.l) < 1.0e-6f, "Bypass = unveraendert (wie Mix 0)");
 
+    {
+        // trockenes Signal kommt genau um die gemeldete Latenz verzoegert
+        PhasedParams d; d.mix = 0.0f;
+        PhasedEngine e; e.prepare (48000);
+        std::vector<float> l (512, 0.0f), r (512, 0.0f); l[0] = r[0] = 1.0f;
+        e.process (l.data(), r.data(), 512, d);
+        check (l[PhasedEngine::latency] > 0.99f && std::fabs (l[PhasedEngine::latency - 1]) < 1.0e-6f, "Latenz stimmt");
+    }
     check (maxDiff (render (48000, p, 6, 1).l, render (48000, p, 6, 1024).l) < 1.0e-5f, "Blockgroesse egal");
     return fails == 0 ? 0 : 1;
 }
