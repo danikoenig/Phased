@@ -18,7 +18,7 @@ void PhasedEngine::prepare (double sampleRate)
 {
     sr = sampleRate > 0.0 ? sampleRate : 44100.0;
     for (auto& d : ens)      d.resize ((int) (0.05 * sr) + 4);
-    for (auto& d : echoLine) d.resize ((int) (0.70 * sr) + 4);
+    for (auto& d : echoLine) d.resize ((int) (2.0 * sr) + 4);
     for (auto& d : dryLine)  d.resize (latency + 2);
     factor = sr < 60000.0 ? 4 : 2;
     for (auto& o : over) o.prepare (factor);
@@ -50,13 +50,24 @@ void PhasedEngine::process (float* left, float* right, int numSamples, const Pha
     if (first)
     {
         sRate = p.rate; sColor = tColor; sEns = tEns; sWidth = p.width; sEcho = p.echo; sVerb = p.reverb; sMix = p.mix; sOn = tOn;
+        sTime[0] = -1.0f;
         first = false;
     }
     const float k = 1.0f - std::exp (-1.0f / (0.02f * (float) sr));   // Glaettung 20 ms
     const float lpK = 1.0f - std::exp (-2.0f * pi * 4500.0f / (float) sr);
     const float hpK = 1.0f - std::exp (-2.0f * pi * 180.0f / (float) sr);
     const float ms = (float) sr * 0.001f;
-    const float echoTime[2] = { 430.0f * ms, 645.0f * ms };
+    // frei: 430 / 645 ms, im Tempo: 3/16 und 1/4
+    float timeL = 430.0f * ms, timeR = 645.0f * ms;
+    if (p.bpm > 0.0f)
+    {
+        const float beat = 60000.0f / std::max (40.0f, std::min (p.bpm, 300.0f)) * ms;
+        timeL = 0.75f * beat;
+        timeR = beat;
+    }
+    const float timeK = 1.0f - std::exp (-1.0f / (0.08f * (float) sr));
+    const float target[2] = { timeL, p.width > 0.005f ? timeR : timeL };
+    if (sTime[0] < 0.0f) { sTime[0] = target[0]; sTime[1] = target[1]; }
     float pk = 0.0f;
 
     for (int n = 0; n < numSamples; ++n)
@@ -121,8 +132,8 @@ void PhasedEngine::process (float* left, float* right, int numSamples, const Pha
         float tap[2];
         for (int c = 0; c < 2; ++c)
         {
-            const float time = echoTime[0] + (c == 1 ? (echoTime[1] - echoTime[0]) * sWidth : 0.0f);
-            const float raw = echoLine[c].read (time);
+            sTime[c] += timeK * (target[c] - sTime[c]);
+            const float raw = echoLine[c].read (sTime[c]);
             lp[c] += lpK * (raw - lp[c]);
             hp[c] += hpK * (lp[c] - hp[c]);
             tap[c] = lp[c] - hp[c];

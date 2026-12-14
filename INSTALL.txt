@@ -18,6 +18,8 @@ ENSEMBLE  string chorus before the phaser / String-Chorus vor dem Phaser
 WIDTH     left/right offset / Versatz links-rechts (0 % = gleich)
 ECHO      stereo echo / Stereo-Echo
 REVERB    big hall / grosser Hall
+ECHO SYNC echo in the host tempo / Echo im Tempo der DAW
 MIX       dry / wet
+Presets: button below the title / Knopf unter dem Titel.
 Footswitch: on / off. Click the header to change the theme.
 Fussschalter: an / aus. Klick auf die Kopfzeile wechselt das Theme.

@@ -14,6 +14,7 @@ struct PhasedParams
     float echo = 0.3f;       // 0..1
     float reverb = 0.5f;     // 0..1, Pegel und Laenge der Hallfahne
     float mix = 1.0f;        // 0..1
+    float bpm = 0.0f;        // > 0: Echo im Tempo (punktierte Achtel links, Viertel rechts)
     bool  on = true;         // Fussschalter
 };
 
@@ -60,5 +61,6 @@ private:
     float lp[2] {}, hp[2] {};
     float sRate = 0, sColor = 0, sEns = 0, sWidth = 0, sEcho = 0, sVerb = 0, sMix = 0, sOn = 0;
     float lfoOut[2] {}, outPeak = 0.0f;
+    float sTime[2] {};
     bool first = true;
 };

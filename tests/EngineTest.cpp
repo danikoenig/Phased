@@ -66,6 +66,29 @@ int main()
         e.process (l.data(), r.data(), 512, d);
         check (l[PhasedEngine::latency] > 0.99f && std::fabs (l[PhasedEngine::latency - 1]) < 1.0e-6f, "Latenz stimmt");
     }
+    {
+        // Echo im Tempo: bei 120 BPM kommt links nach 375 ms und rechts nach 500 ms etwas an
+        PhasedParams s; s.echo = 1.0f; s.reverb = 0.0f; s.width = 1.0f; s.bpm = 120.0f;
+        PhasedParams dry = s; dry.echo = 0.0f;
+        auto imp = [] (const PhasedParams& q)
+        {
+            PhasedEngine e; e.prepare (48000);
+            Result o { std::vector<float> (48000, 0.0f), std::vector<float> (48000, 0.0f) };
+            o.l[0] = o.r[0] = 0.5f;
+            e.process (o.l.data(), o.r.data(), 48000, q);
+            return o;
+        };
+        const auto a = imp (s), b = imp (dry);
+        auto onset = [] (const std::vector<float>& x, const std::vector<float>& y)
+        {
+            // erster deutlicher Unterschied zum Signal ohne Echo (Pegelausgleich beachten)
+            for (size_t i = 2000; i < x.size(); ++i) if (std::fabs (x[i] - y[i]) > 0.01f) return (int) i;
+            return -1;
+        };
+        const int oL = onset (a.l, b.l), oR = onset (a.r, b.r);
+        check (std::abs (oL - (18000 + 64)) < 200, "Echo links = 3/16");
+        check (std::abs (oR - (24000 + 64)) < 200, "Echo rechts = 1/4");
+    }
     check (maxDiff (render (48000, p, 6, 1).l, render (48000, p, 6, 1024).l) < 1.0e-5f, "Blockgroesse egal");
     return fails == 0 ? 0 : 1;
 }

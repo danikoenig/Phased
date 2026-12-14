@@ -20,6 +20,7 @@ AudioProcessorValueTreeState::ParameterLayout PhasedProcessor::createLayout()
     p.push_back (std::make_unique<AudioParameterFloat> (id (ParamID::width), "Width", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 50.0f, percent));
     p.push_back (std::make_unique<AudioParameterFloat> (id (ParamID::echo), "Echo", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 30.0f, percent));
     p.push_back (std::make_unique<AudioParameterFloat> (id (ParamID::reverb), "Reverb", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 50.0f, percent));
+    p.push_back (std::make_unique<AudioParameterBool> (id (ParamID::sync), "Echo Sync", true));
     p.push_back (std::make_unique<AudioParameterFloat> (id (ParamID::mix), "Mix", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 100.0f, percent));
     p.push_back (std::make_unique<AudioParameterBool> (id (ParamID::bypass), "Bypass", false));
     // Aussehen: 0 Init, 1 Light Gray, 2 Dark, 3 Colorblind
@@ -63,6 +64,11 @@ void PhasedProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     p.echo = val (ParamID::echo) * 0.01f;
     p.reverb = val (ParamID::reverb) * 0.01f;
     p.mix = val (ParamID::mix) * 0.01f;
+    if (val (ParamID::sync) > 0.5f)
+        if (auto* ph = getPlayHead())
+            if (auto pos = ph->getPosition())
+                if (auto b = pos->getBpm())
+                    p.bpm = (float) *b;
     p.on = val (ParamID::bypass) < 0.5f;
 
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples(), p);

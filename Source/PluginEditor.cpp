@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "Presets.h"
 
 using namespace juce;
 using namespace PhColours;
@@ -51,11 +52,17 @@ PhasedEditor::PhasedEditor (PhasedProcessor& p) : AudioProcessorEditor (&p), pro
     ensembleBtn.getProperties().set ("label", "ENSEMBLE");
     colorBtn.setTooltip ("More feedback: a deeper, slightly slower and more resonant sweep");
     ensembleBtn.setTooltip ("String machine chorus in front of the phaser, for plain synth pads");
+    syncBtn.getProperties().set ("label", "ECHO SYNC");
+    syncBtn.setTooltip ("Echo in the host tempo (dotted 8th left, quarter right). Off: 430 / 645 ms");
+    presetBtn.setTooltip ("Presets");
+    syncBtn.onClick = [this] { toggle (ParamID::sync); };
+    presetBtn.onClick = [this] { showPresetMenu(); };
+    addAndMakeVisible (presetBtn);
     footSwitch.setTooltip ("Effect on / off");
     colorBtn.onClick    = [this] { toggle (ParamID::color); };
     ensembleBtn.onClick = [this] { toggle (ParamID::ensemble); };
     footSwitch.onClick  = [this] { toggle (ParamID::bypass); };
-    for (Button* b : std::initializer_list<Button*> { &colorBtn, &ensembleBtn, &footSwitch }) addAndMakeVisible (b);
+    for (Button* b : std::initializer_list<Button*> { &colorBtn, &ensembleBtn, &syncBtn, &footSwitch }) addAndMakeVisible (b);
 
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designW / (double) designH);
@@ -126,6 +133,49 @@ void PhasedEditor::showThemeMenu()
     });
 }
 
+void PhasedEditor::applyPreset (int index)
+{
+    const auto& p = phasedPresets[index];
+    setParam (ParamID::rate, p.rate);
+    setParam (ParamID::color, p.color ? 1.0f : 0.0f);
+    setParam (ParamID::ensemble, p.ensemble ? 1.0f : 0.0f);
+    setParam (ParamID::width, p.width);
+    setParam (ParamID::echo, p.echo);
+    setParam (ParamID::reverb, p.reverb);
+    setParam (ParamID::mix, p.mix);
+    setParam (ParamID::sync, p.sync ? 1.0f : 0.0f);
+}
+
+// Name des Presets, solange alle Werte noch stimmen (sonst -1)
+int PhasedEditor::currentPreset() const
+{
+    auto v = [this] (const char* id) { return processor.apvts.getRawParameterValue (id)->load(); };
+    auto near = [] (float a, float b) { return std::abs (a - b) < 0.06f; };
+    int i = 0;
+    for (const auto& p : phasedPresets)
+    {
+        if (near (v (ParamID::rate), p.rate) && isOn (ParamID::color) == p.color && isOn (ParamID::ensemble) == p.ensemble
+            && near (v (ParamID::width), p.width) && near (v (ParamID::echo), p.echo) && near (v (ParamID::reverb), p.reverb)
+            && near (v (ParamID::mix), p.mix) && isOn (ParamID::sync) == p.sync)
+            return i;
+        ++i;
+    }
+    return -1;
+}
+
+void PhasedEditor::showPresetMenu()
+{
+    PopupMenu m;
+    int i = 0;
+    const int now = currentPreset();
+    for (const auto& p : phasedPresets) { m.addItem (i + 1, p.name, true, i == now); ++i; }
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&presetBtn).withMinimumWidth (presetBtn.getWidth()),
+                     [safe = Component::SafePointer<PhasedEditor> (this)] (int result)
+    {
+        if (safe != nullptr && result > 0) safe->applyPreset (result - 1);
+    });
+}
+
 void PhasedEditor::mouseDown (const MouseEvent& e)
 {
     if (e.position.y < 92.0f * scale) showThemeMenu();   // Klick auf die Kopfzeile: Theme
@@ -140,10 +190,12 @@ void PhasedEditor::resized()
 {
     scale = (float) getWidth() / designW;
 
-    rateKnob.setBounds (R (80, 98, 240, 238));
+    presetBtn.setBounds (R (110, 98, 180, 24));
+    rateKnob.setBounds (R (80, 126, 240, 214));
     rateKnob.setTextBoxStyle (Slider::TextBoxBelow, false, roundToInt (110 * scale), roundToInt (22 * scale));
-    colorBtn.setBounds    (R (24, 348, 170, 46));
-    ensembleBtn.setBounds (R (206, 348, 170, 46));
+    colorBtn.setBounds    (R (24, 348, 112, 46));
+    ensembleBtn.setBounds (R (144, 348, 112, 46));
+    syncBtn.setBounds     (R (264, 348, 112, 46));
 
     Slider* small[4] = { &widthKnob, &echoKnob, &reverbKnob, &mixKnob };
     for (int i = 0; i < 4; ++i)
@@ -187,6 +239,9 @@ void PhasedEditor::timerCallback()
     };
     setBtn (colorBtn, isOn (ParamID::color));
     setBtn (ensembleBtn, isOn (ParamID::ensemble));
+    setBtn (syncBtn, isOn (ParamID::sync));
+    const int preset = currentPreset();
+    presetBtn.setButtonText (preset >= 0 ? phasedPresets[preset].name : "PRESETS");
     repaint();
 }
 

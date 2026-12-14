@@ -11,6 +11,7 @@ namespace ParamID
     inline constexpr const char* width    = "width";
     inline constexpr const char* echo     = "echo";
     inline constexpr const char* reverb   = "reverb";
+    inline constexpr const char* sync     = "sync";
     inline constexpr const char* mix      = "mix";
     inline constexpr const char* bypass   = "bypass";
     inline constexpr const char* theme    = "theme";

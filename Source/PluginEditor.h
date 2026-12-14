@@ -33,6 +33,9 @@ private:
     bool isOn (const char* id) const;
     void applyTheme (int index);
     void showThemeMenu();
+    void showPresetMenu();
+    void applyPreset (int index);
+    int currentPreset() const;
 
     static constexpr float designW = 400.0f, designH = 640.0f;
 
@@ -41,7 +44,7 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
 
     juce::Slider rateKnob, widthKnob, echoKnob, reverbKnob, mixKnob;
-    juce::TextButton colorBtn, ensembleBtn;
+    juce::TextButton colorBtn, ensembleBtn, syncBtn, presetBtn;
     FootSwitch footSwitch;
     std::unique_ptr<SA> rateAtt, widthAtt, echoAtt, reverbAtt, mixAtt;
 
