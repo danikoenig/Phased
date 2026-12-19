@@ -85,7 +85,7 @@ void PhasedEngine::process (float* left, float* right, int numSamples, const Pha
         if (ensSlow >= 1.0) ensSlow -= 1.0;
         if (ensFast >= 1.0) ensFast -= 1.0;
 
-        const float dry[2] = { left[n], right[n] };
+        const float dry[2] = { std::isfinite (left[n]) ? left[n] : 0.0f, std::isfinite (right[n]) ? right[n] : 0.0f };   // NaN/Inf wuerde Filter, Echo und Hall dauerhaft vergiften
         float wet[2];
 
         for (int c = 0; c < 2; ++c)
@@ -155,8 +155,12 @@ void PhasedEngine::process (float* left, float* right, int numSamples, const Pha
 
         // Pegelausgleich: Effekt etwa so laut wie das Original, egal wie weit Echo und Reverb offen sind
         const float trim = 1.35f / std::sqrt (1.0f + 0.3f * sEcho * sEcho + 0.95f * sVerb * sVerb * (3.0f + 11.0f * sVerb));
-        fx[0] *= trim;
-        fx[1] *= trim;
+        // Gemessen mit den F9-Referenzloops (Mix, Beats, Bass): Color hebt den Pegel um ca. 1,6 dB, Ensemble senkt ihn um ca. 0,9 dB,
+        // und die Grundlage lag etwa 0,5 dB zu laut. Danach liegt der Effekt bei Mix 100 % innerhalb von rund +/-1 dB des Originals.
+        const float trimDb = -(0.5f + 1.6f * sColor - 0.9f * sEns);
+        const float trimAll = trim * std::pow (10.0f, trimDb / 20.0f);
+        fx[0] *= trimAll;
+        fx[1] *= trimAll;
 
         for (int c = 0; c < 2; ++c)
         {
